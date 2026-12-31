@@ -556,7 +556,7 @@ impl Element {
             &mut size as *mut _ as *mut c_void,
         );
         (ok && size.width > 0.0 && size.height > 0.0)
-            .then(|| (pos.x + size.width / 2.0, pos.y + size.height / 2.0))
+            .then_some((pos.x + size.width / 2.0, pos.y + size.height / 2.0))
     }
 }
 
