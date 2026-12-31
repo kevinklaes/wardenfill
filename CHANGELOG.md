@@ -58,6 +58,7 @@ the release.
 - The README says at the start what wardenfill is, what you need and what hasn't
   been tested, and the contributing guide explains how a pull request on GitHub
   gets in.
+- The quick build on GitHub can also be started by hand.
 - The repository has a security policy (`SECURITY.md`), which says how to report a
   problem in private, and a contributing guide (`CONTRIBUTING.md`).
 - wardenfill is licensed under the GNU General Public License, version 3 or any
