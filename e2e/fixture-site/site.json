@@ -1,0 +1,8 @@
+{
+  "port": 8766,
+  "login": "login.wardenfill.test",
+  "frame": "embed.wardenfill.test",
+  "lookalike": "login.wardenfill.test.lookalike.test",
+  "domains": ["wardenfill.test", "lookalike.test"],
+  "ca_name": "wardenfill throwaway test CA"
+}

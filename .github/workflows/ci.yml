@@ -1,0 +1,267 @@
+name: CI
+
+# Runs on the Forgejo runners. Repository or account variables, each a JSON
+# list of runner labels:
+#
+#   CI_RUNS_ON             lint (unset: ["small"])
+#   CI_RUNS_ON_DOCKER      Tier A, which needs service containers (unset: ["docker"])
+#   WARDENFILL_MAC_RUNNER  macos, on every pull request. It needs no desktop.
+#                          Unset: it is skipped, and lint says so in its log.
+#
+# WARDENFILL_MAC_DESKTOP_RUNNER turns on mac-browsers.yml and
+# runner-preflight.yml, which are started by hand. Nothing here uses it.
+#
+# upload-artifact stays at v3: from v4 on it refuses every server but GitHub.
+#
+# After editing any workflow, run
+# `gh actions-lock --no-interactive --no-narrow` and commit actions.lock with
+# it. Without --no-narrow the tool replaces the commit SHAs with version tags.
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions: {}
+
+concurrency:
+  group: ci-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+defaults:
+  run:
+    shell: bash
+
+env:
+  CARGO_TERM_COLOR: always
+  # renovate: datasource=crate depName=bwx-cli
+  BWX_VERSION: 2.3.1
+  # renovate: datasource=crate depName=rbw
+  RBW_VERSION: 1.15.0
+
+jobs:
+  lint:
+    name: Lint, spec scenarios and versions
+    runs-on: ${{ fromJSON(vars.CI_RUNS_ON || '["small"]') }}
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    env:
+      # The small runner has 2 CPUs and 1.5 GiB.
+      CARGO_BUILD_JOBS: "2"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Mac code is not checked here
+        if: ${{ vars.WARDENFILL_MAC_RUNNER == '' }}
+        run: |
+          message="no Mac runner is set (WARDENFILL_MAC_RUNNER), so the job macos was skipped. The README, \"Development\", lists the commands to run on a Mac."
+          echo "::notice title=Mac code not checked::$message"
+          # Plain text too, for logs that don't show the title of a notice.
+          echo "Mac code not checked: $message"
+      - name: Versions agree
+        run: python3 scripts/check-version.py
+      - name: Script tests
+        run: python3 -m unittest discover -v -s scripts/tests
+      - name: Every spec scenario has a test or a reason
+        run: python3 scripts/check-scenarios.py
+      - uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # v1
+        with:
+          toolchain: stable
+          components: rustfmt, clippy
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+      - run: cargo fmt --all -- --check
+      - run: cargo clippy --workspace --all-targets --locked -- -D warnings
+
+  # No `if:` here: without a Docker runner this job must not turn into a skip.
+  tier-a:
+    name: Tier A (Linux, real Vaultwarden, bwx and rbw)
+    runs-on: ${{ fromJSON(vars.CI_RUNS_ON_DOCKER || '["docker"]') }}
+    timeout-minutes: 60
+    permissions:
+      contents: read
+    env:
+      # The docker runner has 2 CPUs and 2 GiB; these keep the memory use down.
+      CARGO_BUILD_JOBS: "2"
+      CARGO_PROFILE_DEV_DEBUG: "0"
+      CARGO_INCREMENTAL: "0"
+    services:
+      # A throwaway server: its data is gone when the job ends. The job runs in
+      # a container next to it and reaches it by name, so no port is published.
+      vaultwarden:
+        image: vaultwarden/server:1.38.0
+        env:
+          SIGNUPS_ALLOWED: "true"
+          I_REALLY_WANT_VOLATILE_STORAGE: "true"
+          LOGIN_RATELIMIT_MAX_BURST: "1000"
+          LOGIN_RATELIMIT_SECONDS: "1"
+          UNAUTHENTICATED_RATELIMIT_MAX_BURST: "1000"
+          UNAUTHENTICATED_RATELIMIT_SECONDS: "1"
+    steps:
+      # HOME is read-only on this runner, and rustup's installer fails when it
+      # can't edit $HOME/.profile. This comes before the toolchain and cache
+      # steps, which read all three variables.
+      - name: Writable folders for Rust
+        run: |
+          mkdir -p "$RUNNER_TEMP/home" "$RUNNER_TEMP/cargo" "$RUNNER_TEMP/rustup"
+          {
+            echo "HOME=$RUNNER_TEMP/home"
+            echo "CARGO_HOME=$RUNNER_TEMP/cargo"
+            echo "RUSTUP_HOME=$RUNNER_TEMP/rustup"
+          } >>"$GITHUB_ENV"
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # v1
+        with:
+          toolchain: stable
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+      # Restore and save are separate steps: actions/cache saves only when the
+      # whole job passes, so a red test would cost a new build of both clients.
+      - name: Restore the vault clients
+        id: clients
+        uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+        with:
+          path: ${{ runner.temp }}/vault-clients
+          key: clients-${{ runner.os }}-${{ runner.arch }}-bwx-${{ env.BWX_VERSION }}-rbw-${{ env.RBW_VERSION }}
+      - name: Install bwx-cli and rbw
+        if: steps.clients.outputs.cache-hit != 'true'
+        run: |
+          cargo install --locked bwx-cli --version "$BWX_VERSION" --root "$RUNNER_TEMP/vault-clients"
+          cargo install --locked rbw --version "$RBW_VERSION" --root "$RUNNER_TEMP/vault-clients"
+      - name: Save the vault clients
+        if: steps.clients.outputs.cache-hit != 'true'
+        uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+        with:
+          path: ${{ runner.temp }}/vault-clients
+          key: clients-${{ runner.os }}-${{ runner.arch }}-bwx-${{ env.BWX_VERSION }}-rbw-${{ env.RBW_VERSION }}
+      - name: Wait for Vaultwarden
+        run: |
+          url=http://vaultwarden:80
+          deadline=$((SECONDS + 60))
+          while [ "$SECONDS" -lt "$deadline" ]; do
+            if curl -fsS -m 2 "$url/alive" >/dev/null 2>&1; then
+              echo "Vaultwarden answers at $url"
+              echo "WARDENFILL_VW_URL=$url" >>"$GITHUB_ENV"
+              exit 0
+            fi
+            sleep 1
+          done
+          echo "::error::Vaultwarden did not answer at $url/alive within 60 seconds"
+          exit 1
+      # cargo test hides the output of tests that pass, so a skipped test looks
+      # like a passed one. Hence --show-output and the search of the log.
+      # reap-orphans.py: without it, rbw waits forever for an agent it stopped.
+      - name: Unit, engine and Tier A acceptance tests
+        timeout-minutes: 25
+        env:
+          WARDENFILL_REQUIRE_TIER_A: "1"
+          WARDENFILL_CLIENTS: bwx,rbw
+        run: |
+          set -euo pipefail
+          export WARDENFILL_BWX="$RUNNER_TEMP/vault-clients/bin/bwx"
+          export WARDENFILL_RBW="$RUNNER_TEMP/vault-clients/bin/rbw"
+          log="$RUNNER_TEMP/tests.log"
+          python3 scripts/reap-orphans.py cargo test --workspace --locked -- --show-output 2>&1 | tee "$log"
+          if grep -F ': skipped (' "$log"; then
+            echo "::error::a test was skipped (the lines above); every test must run here"
+            exit 1
+          fi
+          for client in Bwx Rbw; do
+            count="$(grep -c ": $client\$" "$log" || true)"
+            if [ "$count" -eq 0 ]; then
+              echo "::error::no Tier A test ran with $client"
+              exit 1
+            fi
+            echo "Tier A tests that ran with $client: $count"
+          done
+
+  macos:
+    name: macOS build and tests
+    if: ${{ vars.WARDENFILL_MAC_RUNNER != '' }}
+    # Without a Mac runner this job is only skipped, and a runner that exists does that at once.
+    runs-on: ${{ fromJSON(vars.WARDENFILL_MAC_RUNNER || vars.CI_RUNS_ON || '["small"]') }}
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    env:
+      # These keep the target folder small, which stays on the runner.
+      CARGO_INCREMENTAL: "0"
+      CARGO_PROFILE_DEV_DEBUG: "0"
+    # The runner brings its own Rust, and its tools are shared with other
+    # projects: nothing here installs or changes any.
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      # The runner sets CI_TARGET_CACHE, so only a script can read it: an
+      # expression doesn't see it.
+      # TMPDIR: the runner's own one is outside the job's folder, where the last
+      # step would miss a process.
+      - name: Tools and target folder
+        id: target
+        env:
+          MAC_RUNNER: ${{ vars.WARDENFILL_MAC_RUNNER }}
+        run: |
+          echo "Mac runner labels: $MAC_RUNNER"
+          uname -nm
+          sw_vers
+          rustc --version
+          cargo --version
+          cargo clippy --version
+          if [ -z "${CI_TARGET_CACHE:-}" ]; then
+            echo "::error::CI_TARGET_CACHE is not set, so this isn't the runner this job is written for. See docs/self-hosted-runners.md."
+            exit 1
+          fi
+          mkdir -p "$CI_TARGET_CACHE"
+          {
+            echo "CARGO_TARGET_DIR=$CI_TARGET_CACHE"
+            echo "TMPDIR=$RUNNER_TEMP"
+          } >>"$GITHUB_ENV"
+          echo "binary=$CI_TARGET_CACHE/release/wardenfill" >>"$GITHUB_OUTPUT"
+      - run: cargo clippy --workspace --all-targets --locked -- -D warnings
+      - name: Unit and engine acceptance tests
+        run: |
+          set -euo pipefail
+          log="$RUNNER_TEMP/tests.log"
+          cargo test --workspace --locked -- --show-output 2>&1 | tee "$log"
+          skipped="$(grep -cF ': skipped (' "$log" || true)"
+          echo "Tests that only skipped, because they need a Vaultwarden: $skipped. The job tier-a runs them on Linux."
+      - name: "Pasteboard check: not run here"
+        run: |
+          echo "The pasteboard check was not run: this runner has no login session, so macOS gives it no pasteboard. It is part of mac-browsers.yml, and the README, \"Development\", has the command to run it by hand on a Mac."
+      - run: cargo build --release --locked -p wardenfill
+      # doctor exits with 1 here, because there is no vault client and no
+      # permission. A crash gives another status, a hang ends at the time limit.
+      - name: Smoke-run the binary
+        timeout-minutes: 3
+        env:
+          BINARY: ${{ steps.target.outputs.binary }}
+        run: |
+          set -euo pipefail
+          # Else doctor writes its settings into the runner's home folder.
+          export WARDENFILL_CONFIG_DIR="$RUNNER_TEMP/smoke"
+          file "$BINARY" | tee "$RUNNER_TEMP/file.txt"
+          grep -q arm64 "$RUNNER_TEMP/file.txt"
+          "$BINARY" help
+          set +e
+          "$BINARY" doctor 2>&1 | tee "$RUNNER_TEMP/doctor.txt"
+          status="${PIPESTATUS[0]}"
+          set -e
+          if [ "$status" -gt 1 ]; then
+            echo "::error::wardenfill doctor ended with status $status; only 0 and 1 are fine"
+            exit 1
+          fi
+          if ! grep -q '^Accessibility:' "$RUNNER_TEMP/doctor.txt"; then
+            echo "::error::wardenfill doctor didn't get to the macOS permissions"
+            exit 1
+          fi
+      - uses: actions/upload-artifact@c6a366c94c3e0affe28c06c8df20a878f24da3cf # v3.2.2
+        with:
+          name: wardenfill-mac-arm64-unsigned
+          path: ${{ steps.target.outputs.binary }}
+          if-no-files-found: error
+      - name: Stop what this job left running
+        if: always()
+        run: python3 scripts/stop-leftovers.py "$PWD" "$RUNNER_TEMP"

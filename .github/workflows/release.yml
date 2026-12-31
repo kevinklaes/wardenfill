@@ -1,0 +1,81 @@
+name: Release
+
+# Makes the tag vX.Y.Z and its release, with that section of CHANGELOG.md as
+# the text, when a push to main raises VERSION. A manual run on main releases
+# the VERSION that is there, which is how the first version is released. No
+# binary is attached.
+#
+# decide says in its log what happens and why (scripts/release-decision.py).
+# The condition sits on the ordinary job `approved`, and `release` only needs
+# that job: Forgejo applies an `if:` on a calling job again inside the called
+# workflow, where `needs` is empty, and shows a green skip.
+#
+# A release that failed: run it again, or start this workflow by hand on main.
+# An existing tag is never moved, and an existing release is left alone.
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions: {}
+
+# One group per commit: in one group for all of main, a newer push could
+# replace the waiting run that saw VERSION rise.
+concurrency:
+  group: release-${{ github.sha }}
+  cancel-in-progress: false
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  decide:
+    name: Decide whether to release
+    runs-on: ${{ fromJSON(vars.CI_RUNS_ON_MICRO || vars.CI_RUNS_ON || '["small"]') }}
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    outputs:
+      release: ${{ steps.decision.outputs.release }}
+      version: ${{ steps.decision.outputs.version }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0 # the previous commit's VERSION
+          persist-credentials: false
+      - name: Versions agree
+        run: python3 scripts/check-version.py
+      - name: Decide
+        id: decision
+        env:
+          EVENT: ${{ github.event_name }}
+          REF: ${{ github.ref }}
+          BEFORE: ${{ github.event.before }}
+          SHA: ${{ github.sha }}
+        run: python3 scripts/release-decision.py "$EVENT" "$REF" "$BEFORE" "$SHA"
+
+  approved:
+    name: Release approved
+    needs: decide
+    if: needs.decide.outputs.release == 'true'
+    runs-on: ${{ fromJSON(vars.CI_RUNS_ON_MICRO || vars.CI_RUNS_ON || '["small"]') }}
+    timeout-minutes: 5
+    permissions: {}
+    steps:
+      - name: Name the version
+        env:
+          VERSION: ${{ needs.decide.outputs.version }}
+        run: echo "Releasing v$VERSION"
+
+  # No `if:` (see above): skipped when approved is skipped.
+  # kevinklaes/shared-actions is private, so this job runs only on the
+  # maintainer's server.
+  release:
+    needs: approved
+    permissions:
+      contents: write
+    uses: kevinklaes/shared-actions/.github/workflows/release-tag.yml@c6f1331d5563741bd6d2128c662cb75602d88252 # v1.12.1
+    with:
+      runs-on: ${{ vars.CI_RUNS_ON_MICRO || vars.CI_RUNS_ON || '["small"]' }}

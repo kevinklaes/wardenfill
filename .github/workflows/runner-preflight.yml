@@ -1,0 +1,58 @@
+name: Runner preflight
+
+# Run by hand on the Mac runner with a desktop (WARDENFILL_MAC_DESKTOP_RUNNER),
+# with someone at its screen, to allow the macOS permissions the browser checks
+# need. See docs/self-hosted-runners.md.
+
+on:
+  workflow_dispatch:
+    inputs:
+      browsers:
+        description: Browsers to set up, separated by |
+        default: Safari|Google Chrome|Firefox
+
+permissions: {}
+
+concurrency:
+  group: runner-preflight
+  cancel-in-progress: false
+
+jobs:
+  # Someone started this by hand, so a missing runner is an error, not a skip.
+  configured:
+    name: A Mac runner with a desktop is set
+    runs-on: ${{ fromJSON(vars.CI_RUNS_ON_MICRO || vars.CI_RUNS_ON || '["small"]') }}
+    timeout-minutes: 5
+    permissions: {}
+    steps:
+      - name: Check WARDENFILL_MAC_DESKTOP_RUNNER
+        env:
+          MAC_RUNNER: ${{ vars.WARDENFILL_MAC_DESKTOP_RUNNER }}
+        run: |
+          if [ -z "$MAC_RUNNER" ]; then
+            echo "::error::WARDENFILL_MAC_DESKTOP_RUNNER is not set, so there is no Mac with a desktop to check. See docs/self-hosted-runners.md."
+            exit 1
+          fi
+          echo "Mac runner labels: $MAC_RUNNER"
+
+  preflight:
+    needs: configured
+    if: ${{ vars.WARDENFILL_MAC_DESKTOP_RUNNER != '' }}
+    # Without a Mac runner this job is only skipped, and a runner that exists does that at once.
+    runs-on: ${{ fromJSON(vars.WARDENFILL_MAC_DESKTOP_RUNNER || vars.CI_RUNS_ON || '["small"]') }}
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # v1
+        with:
+          toolchain: stable
+      - name: Set off and check each permission prompt
+        env:
+          BROWSERS: ${{ inputs.browsers }}
+        run: |
+          IFS='|'; set -- $BROWSERS; unset IFS
+          scripts/runner-preflight.sh "$@"

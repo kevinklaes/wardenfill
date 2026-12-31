@@ -1,0 +1,71 @@
+{
+  "$schema": "https://docs.renovatebot.com/renovate-schema.json",
+  "extends": [
+    "local>kevinklaes/shared-actions//renovate/grouped"
+  ],
+  "customManagers": [
+    {
+      "customType": "regex",
+      "description": [
+        "Versions with a comment '# renovate: datasource=<x> depName=<y>' on the line above.",
+        "semver, not the datasource's default: Cargo versioning reads 2.3.1 as the range ^2.3.1, so patches would never be proposed.",
+        "scripts/tests/test_renovate.py applies the expression to the real files."
+      ],
+      "managerFilePatterns": [
+        "/^\\.github/workflows/[^/]+\\.yml$/",
+        "/^Makefile$/",
+        "/^scripts/[^/]+\\.sh$/"
+      ],
+      "matchStrings": [
+        "# renovate: datasource=(?<datasource>[a-z-]+) depName=(?<depName>\\S+)\\n[ \\t]*[A-Za-z_-]+[ \\t]*(?::=|:|=)[ \\t]*\"?(?<currentValue>\\d+\\.\\d+\\.\\d+)\"?"
+      ],
+      "versioningTemplate": "semver"
+    }
+  ],
+  "packageRules": [
+    {
+      "description": [
+        "Held at v3: from v4 on, upload-artifact refuses every server but GitHub, and CI runs on Forgejo."
+      ],
+      "matchPackageNames": [
+        "actions/upload-artifact"
+      ],
+      "allowedVersions": "<4"
+    },
+    {
+      "description": [
+        "Never merged by Renovate: what only the Mac code and jobs use. CI compiles that code and runs its unit tests, but the checks with real windows, keys, browsers and the menu bar don't run on pull requests, so green checks don't prove that it works."
+      ],
+      "matchPackageNames": [
+        "/^objc2/",
+        "/^core-foundation/",
+        "accessibility-sys",
+        "actions/upload-artifact",
+        "block2",
+        "core-graphics",
+        "dispatch2",
+        "global-hotkey",
+        "tray-icon"
+      ],
+      "groupName": "Needs review",
+      "groupSlug": "review",
+      "automerge": false
+    },
+    {
+      "description": [
+        "Never merged by Renovate: new minor and major versions of the vault clients. ClientKind::supported accepts one minor of each, so they need a code change; in the weekly group they would block every other update."
+      ],
+      "matchPackageNames": [
+        "bwx-cli",
+        "rbw"
+      ],
+      "matchUpdateTypes": [
+        "minor",
+        "major"
+      ],
+      "groupName": "Vault clients",
+      "groupSlug": "vault-clients",
+      "automerge": false
+    }
+  ]
+}

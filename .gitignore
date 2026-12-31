@@ -1,0 +1,16 @@
+/target
+*.swp
+.DS_Store
+/e2e-artifacts
+__pycache__/
+
+# Local ticket database
+.dolt/
+*.db
+.beads-credential-key
+.beads/proxieddb/
+*.gate.lock*
+
+# Local agent and ticket files
+.beads/*
+!.beads/identity.toml

@@ -1,0 +1,17 @@
+# Scenarios without an automated test yet: ID, then why.
+# scripts/check-scenarios.py fails when an ID here gets a test, or a spec
+# scenario has neither a test nor a line here.
+FILL-002 Timed in a real browser by scripts/e2e-mac.sh (speed case), which can't run as a Rust test.
+FILL-030 Checked by scripts/e2e-mac.sh (layouts case: switches to German), which can't run as a Rust test.
+FILL-031 Checked by scripts/e2e-mac.sh (layouts case: switches to a Japanese input method), which can't run as a Rust test.
+APP-001 Menu bar icon timing needs the running app on a Mac; the app polls every 2 s.
+APP-030 Needs a real login; turning it on and off is checked on macOS CI (APP-031) and logging in by hand.
+APP-031 Checked on macOS CI (mac-browsers.yml, app-bundle job), which can't run as a Rust test.
+APP-040 Menu item needs the running app on a Mac; the same setup and state are covered through the command line in APP-041.
+VAULT-046 The Touch ID dialog needs a Mac with Touch ID; checked by hand (docs/mac-testing.md, Touch ID unlock).
+PICK-050 The panel itself needs a Mac: scripts/e2e-mac.sh (panel, panel-escape) drives it with real key presses. Its behaviour is the model covered by PICK-001…041.
+APP-026 The settings window itself needs a Mac; checked by hand. Its checks are covered by APP-020…025.
+APP-050 Needs a person to click a notification (docs/release.md).
+CARD-120 Submenu, panel, sleep hooks and the filling in a real browser need a Mac with a desktop, and there is no such runner yet (docs/mac-testing.md, Cards); not run yet. The rules behind them are covered by the other CARD tests in a simulated browser.
+SAVE-003 Menu item needs the running app on a Mac; not run yet (save-logins, task 5.1). `wardenfill save` starts the same run.
+SAVE-027 The window itself needs a Mac with a desktop; not run yet (save-logins, tasks 5.1 to 5.3). Its behaviour is the model covered by SAVE-020…023.

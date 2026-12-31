@@ -1,0 +1,25 @@
+[package]
+name = "wardenfill-macos"
+description = "macOS adapters for wardenfill: Accessibility, AppleScript, key events, pasteboard"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[dependencies]
+wardenfill-core.workspace = true
+log.workspace = true
+zeroize.workspace = true
+
+[target.'cfg(target_os = "macos")'.dependencies]
+accessibility-sys = "0.2"
+core-foundation = "0.10"
+core-foundation-sys = "0.8"
+core-graphics = "0.25"
+objc2 = "0.6"
+objc2-foundation = { version = "0.3", features = ["NSString", "NSData", "NSArray", "NSURL", "NSNotification", "NSDate", "NSRunLoop", "NSGeometry", "NSObject", "NSBundle", "NSError", "NSProcessInfo"] }
+objc2-app-kit = { version = "0.3", features = ["NSWorkspace", "NSRunningApplication", "NSPasteboard", "NSImage", "NSApplication", "NSPanel", "NSWindow", "NSResponder", "NSView", "NSControl", "NSTextField", "NSButton", "NSColor", "NSFont", "NSScreen", "NSAlert", "NSText", "NSTextView", "NSEvent", "NSGraphics", "NSParagraphStyle", "NSCell", "NSButtonCell", "NSTextFieldCell", "NSActionCell"] }
+dispatch2 = "0.3"
+objc2-user-notifications = "0.3"
+block2 = "0.6"

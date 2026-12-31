@@ -1,0 +1,285 @@
+name: Mac browsers
+
+# Tier B on a Mac runner: real Safari, Chrome and Firefox, the real bwx, a
+# Vaultwarden running on the same machine, and the local fixture site
+# (scripts/e2e-mac.sh). Also checks hotkey switching and the screen-lock hook
+# with real macOS events.
+#
+# Started by hand only (Actions > Mac browsers > Run workflow): before a
+# release, and after a change to what only a desktop can prove. The jobs need a
+# Mac with a desktop session. They run on WARDENFILL_MAC_DESKTOP_RUNNER, a JSON
+# list of runner labels, e.g. ["self-hosted","macOS","wardenfill-gui"]. While it
+# is unset, a run fails at once and says so. See docs/self-hosted-runners.md for
+# what that Mac needs.
+#
+# There is no such runner yet, so nothing here has run on our runners, the
+# clean-up steps included.
+
+on:
+  workflow_dispatch:
+
+permissions: {}
+
+# One desktop: runs take turns.
+concurrency:
+  group: mac-browsers
+  cancel-in-progress: false
+
+env:
+  CARGO_TERM_COLOR: always
+  # renovate: datasource=crate depName=bwx-cli
+  BWX_VERSION: 2.3.1
+  # renovate: datasource=docker depName=vaultwarden/server
+  VW_VERSION: 1.38.0
+
+jobs:
+  # Someone started this by hand, so a missing runner is an error, not a skip.
+  configured:
+    name: A Mac runner with a desktop is set
+    runs-on: ${{ fromJSON(vars.CI_RUNS_ON_MICRO || vars.CI_RUNS_ON || '["small"]') }}
+    timeout-minutes: 5
+    permissions: {}
+    steps:
+      - name: Check WARDENFILL_MAC_DESKTOP_RUNNER
+        env:
+          MAC_RUNNER: ${{ vars.WARDENFILL_MAC_DESKTOP_RUNNER }}
+        run: |
+          if [ -z "$MAC_RUNNER" ]; then
+            echo "::error::WARDENFILL_MAC_DESKTOP_RUNNER is not set, so there is no Mac with a desktop to run these checks on. See docs/self-hosted-runners.md."
+            exit 1
+          fi
+          echo "Mac runner labels: $MAC_RUNNER"
+
+  browsers:
+    name: Real browser fills (${{ matrix.browser }})
+    needs: configured
+    if: ${{ vars.WARDENFILL_MAC_DESKTOP_RUNNER != '' }}
+    # Without a Mac runner this job is only skipped, and a runner that exists does that at once.
+    runs-on: ${{ fromJSON(vars.WARDENFILL_MAC_DESKTOP_RUNNER || vars.CI_RUNS_ON || '["small"]') }}
+    timeout-minutes: 45
+    permissions:
+      contents: read
+    env:
+      # The test pages come over https, with a CA that this user trusts during
+      # the job only (scripts/ci-mac-ca.sh).
+      WARDENFILL_E2E_HTTPS: "1"
+    strategy:
+      fail-fast: false
+      # One desktop: the browsers take turns.
+      max-parallel: 1
+      matrix:
+        browser: ["Safari", "Google Chrome", "Firefox"]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # v1
+        with:
+          toolchain: stable
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+      - name: Cache bwx
+        id: bwx-cache
+        uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+        with:
+          path: |
+            ~/.cargo/bin/bwx
+            ~/.cargo/bin/bwx-agent
+          key: bwx-${{ env.BWX_VERSION }}-${{ runner.os }}-${{ runner.arch }}
+      - name: Install bwx
+        if: steps.bwx-cache.outputs.cache-hit != 'true'
+        run: cargo install --locked bwx-cli --version "$BWX_VERSION"
+      - name: Save bwx
+        if: steps.bwx-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+        with:
+          path: |
+            ~/.cargo/bin/bwx
+            ~/.cargo/bin/bwx-agent
+          key: bwx-${{ env.BWX_VERSION }}-${{ runner.os }}-${{ runner.arch }}
+      - name: Sign bwx locally (ad hoc)
+        run: codesign --force -s - ~/.cargo/bin/bwx ~/.cargo/bin/bwx-agent
+      - name: Cache Vaultwarden
+        id: vw-cache
+        uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+        with:
+          path: ~/.cargo/bin/vaultwarden
+          key: vaultwarden-${{ env.VW_VERSION }}-${{ runner.os }}-${{ runner.arch }}
+      - name: Build Vaultwarden (no macOS package exists)
+        if: steps.vw-cache.outputs.cache-hit != 'true'
+        run: cargo install --locked --git https://github.com/dani-garcia/vaultwarden --tag "$VW_VERSION" --features sqlite vaultwarden
+      - name: Save Vaultwarden
+        if: steps.vw-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+        with:
+          path: ~/.cargo/bin/vaultwarden
+          key: vaultwarden-${{ env.VW_VERSION }}-${{ runner.os }}-${{ runner.arch }}
+      - name: Start Vaultwarden
+        run: |
+          if curl -sf http://localhost:18080/alive >/dev/null; then
+            echo "Port 18080 is already in use; stop whatever runs there first." >&2
+            exit 1
+          fi
+          rm -rf "$RUNNER_TEMP/vw" && mkdir -p "$RUNNER_TEMP/vw"
+          DATA_FOLDER="$RUNNER_TEMP/vw" ROCKET_PORT=18080 ROCKET_ADDRESS=127.0.0.1 \
+            SIGNUPS_ALLOWED=true WEB_VAULT_ENABLED=false \
+            LOGIN_RATELIMIT_MAX_BURST=1000 LOGIN_RATELIMIT_SECONDS=1 \
+            UNAUTHENTICATED_RATELIMIT_MAX_BURST=1000 UNAUTHENTICATED_RATELIMIT_SECONDS=1 \
+            DOMAIN=http://localhost:18080 \
+            nohup ~/.cargo/bin/vaultwarden >"$RUNNER_TEMP/vw.log" 2>&1 &
+          echo $! >"$RUNNER_TEMP/vw.pid"
+          for i in $(seq 1 60); do curl -sf http://localhost:18080/alive && break; sleep 1; done
+          curl -sf http://localhost:18080/alive
+      # For "Close the browser": one that was already open stays open.
+      - name: Is the browser already open?
+        env:
+          BROWSER: ${{ matrix.browser }}
+        run: |
+          status=0
+          pgrep -xi -U "$(id -u)" "$BROWSER" >/dev/null || status=$?
+          case "$status" in
+            0) echo yes ;;
+            1) echo no ;;
+            *) exit "$status" ;;
+          esac >"$RUNNER_TEMP/browser-was-open"
+          echo "$BROWSER was open before this job: $(cat "$RUNNER_TEMP/browser-was-open")"
+      - name: What this machine allows
+        run: |
+          cargo build --release -q -p wardenfill
+          ./target/release/wardenfill doctor || true
+          osascript -e 'id of application "${{ matrix.browser }}"'
+          # Can this machine script the browser without a permission prompt?
+          open -a "${{ matrix.browser }}" "about:blank" || true
+          sleep 5
+          scripts/with-timeout.sh 20 osascript -e 'tell application "${{ matrix.browser }}" to get name' \
+            && echo "Automation: allowed" || echo "Automation: blocked or prompting (exit $?)"
+      - name: Fills in ${{ matrix.browser }}
+        timeout-minutes: 20
+        env:
+          WARDENFILL_E2E_VW_URL: http://localhost:18080
+          WARDENFILL_E2E_BROWSER: ${{ matrix.browser }}
+        # layouts switches the keyboard, which is only safe where nobody uses
+        # the Mac: it runs on Safari only.
+        run: |
+          CASES="simple password react twostep iframe-same iframe-cross focus-steal totp screen-lock panel panel-escape speed lookalike"
+          CASES="$CASES pay pay-split pay-select pay-frames pay-one-frame pay-format pay-auto pay-auto-frames pay-shipping pay-otp pay-email card-frame-cancel card-again"
+          CASES="$CASES signup change-password signup-cross signup-steal"
+          [ "${{ matrix.browser }}" = Safari ] && CASES="$CASES layouts"
+          scripts/e2e-mac.sh $CASES
+      - name: Hotkey switch (APP-020)
+        if: matrix.browser == 'Safari'
+        run: ./target/release/wardenfill hotkey-check cmd+shift+L cmd+alt+P
+      - name: Hotkey held by another app (APP-021)
+        if: matrix.browser == 'Safari'
+        run: |
+          ./target/release/wardenfill hotkey-check --hold cmd+alt+K 15 &
+          sleep 3
+          ./target/release/wardenfill hotkey-check cmd+shift+L cmd+alt+K
+      # The clean-up. A step must not depend on an earlier one that worked.
+      - name: Close the browser
+        if: always()
+        # Not proven yet: no run has got here.
+        env:
+          BROWSER: ${{ matrix.browser }}
+        run: |
+          note="$RUNNER_TEMP/browser-was-open"
+          if [ "$(cat "$note" 2>/dev/null)" != no ]; then
+            echo "$BROWSER was open before this job, or the job never got to it: left alone."
+            exit 0
+          fi
+          rm -f "$note"
+          pkill -xi -U "$(id -u)" "$BROWSER" || true
+          for i in $(seq 1 10); do
+            pgrep -xi -U "$(id -u)" "$BROWSER" >/dev/null || exit 0
+            sleep 1
+          done
+          echo "::error::$BROWSER is still open."
+          exit 1
+      - name: Stop the vault client's agent
+        if: always()
+        # Not proven yet: no run has got here.
+        env:
+          BWX_PROFILE: wardenfill-e2e
+        run: |
+          ~/.cargo/bin/bwx stop-agent || true
+          rm -rf "$HOME/Library/Application Support/bwx-wardenfill-e2e" "$HOME/Library/Caches/bwx-wardenfill-e2e"
+      - name: Stop Vaultwarden
+        if: always()
+        # Not proven yet: no run has got here.
+        run: kill "$(cat "$RUNNER_TEMP/vw.pid")" 2>/dev/null || true
+      # Not proven yet: no run has got to the next step.
+      - name: Remove the test CA
+        if: always()
+        run: scripts/ci-mac-ca.sh remove
+      - name: Stop what this job left running
+        if: always()
+        # Not proven yet: no run has got here.
+        run: python3 scripts/stop-leftovers.py "$PWD" "$RUNNER_TEMP"
+      - name: Keep the logs
+        if: always()
+        uses: actions/upload-artifact@c6a366c94c3e0affe28c06c8df20a878f24da3cf # v3.2.2
+        with:
+          name: e2e-${{ matrix.browser }}
+          path: |
+            e2e-artifacts/
+            ${{ runner.temp }}/vw.log
+
+  app-bundle:
+    name: App bundle, start at login and pasteboard
+    # After the browsers, because there is one desktop, and also when one of them failed.
+    needs: [configured, browsers]
+    if: ${{ !cancelled() && needs.configured.result == 'success' }}
+    # Without a Mac runner this job is only skipped, and a runner that exists does that at once.
+    runs-on: ${{ fromJSON(vars.WARDENFILL_MAC_DESKTOP_RUNNER || vars.CI_RUNS_ON || '["small"]') }}
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # v1
+        with:
+          toolchain: stable
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+      - name: Build wardenfill.app (ad hoc signature)
+        run: scripts/bundle-app.sh
+      - name: Bundle contents
+        run: |
+          plutil -p target/release/wardenfill.app/Contents/Info.plist
+          codesign -d --entitlements - target/release/wardenfill.app
+      - name: Start at login on, then off (APP-030)
+        run: |
+          APP="$RUNNER_TEMP/Applications/wardenfill.app"
+          mkdir -p "$RUNNER_TEMP/Applications"
+          cp -R target/release/wardenfill.app "$APP"
+          BIN="$APP/Contents/MacOS/wardenfill"
+          "$BIN" login-item status
+          "$BIN" login-item on
+          "$BIN" login-item status | tee "$RUNNER_TEMP/on.txt"
+          grep -E "Start at login: (on|waiting for your OK)" "$RUNNER_TEMP/on.txt"
+          "$BIN" login-item off
+          "$BIN" login-item status | grep "Start at login: off"
+          ./target/release/wardenfill login-item status | grep "not available"
+      - name: macOS pasteboard check (concealed marker and clearing)
+        if: ${{ !cancelled() }}
+        run: cargo test -p wardenfill-macos --test pasteboard -- --include-ignored --test-threads=1
+      - name: Remove the login item and the copied app
+        if: always()
+        # Not proven yet: no run has got here.
+        run: |
+          BIN="$RUNNER_TEMP/Applications/wardenfill.app/Contents/MacOS/wardenfill"
+          [ -x "$BIN" ] || exit 0
+          failed=0
+          # Only if it is on: macOS answers "off" with an error when it is off already.
+          if "$BIN" login-item status | grep -E "Start at login: (on|waiting for your OK)"; then
+            "$BIN" login-item off || failed=1
+          fi
+          rm -rf "$RUNNER_TEMP/Applications"
+          if [ "$failed" -ne 0 ]; then
+            echo "::error::The login item couldn't be removed. Look in System Settings > General > Login Items."
+            exit 1
+          fi
+      - name: Stop what this job left running
+        if: always()
+        # Not proven yet: no run has got here.
+        run: python3 scripts/stop-leftovers.py "$PWD" "$RUNNER_TEMP"

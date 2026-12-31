@@ -1,0 +1,18 @@
+[package]
+name = "wardenfill-vault"
+description = "Vault adapter for wardenfill over the bwx or rbw command-line client"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[dependencies]
+wardenfill-core.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+zeroize.workspace = true
+log.workspace = true
+
+[dev-dependencies]
+tempfile = "3"

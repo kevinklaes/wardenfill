@@ -1,0 +1,20 @@
+[package]
+name = "wardenfill-core"
+description = "Platform-independent matching, context checks and fill engine for wardenfill"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[dependencies]
+url.workspace = true
+psl.workspace = true
+regex.workspace = true
+serde.workspace = true
+zeroize.workspace = true
+thiserror.workspace = true
+log.workspace = true
+sha2.workspace = true
+# Generated passwords. 0.2 is in the lock file anyway; 0.4 needs Rust 1.85.
+getrandom = "0.2"

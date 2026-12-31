@@ -1,0 +1,30 @@
+[package]
+name = "wardenfill"
+description = "Menu bar helper that fills logins from a self-hosted Bitwarden/Vaultwarden vault into Mac browsers and apps"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[dependencies]
+wardenfill-core.workspace = true
+wardenfill-vault.workspace = true
+wardenfill-macos.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+log.workspace = true
+
+[dev-dependencies]
+wardenfill-e2e = { path = "../e2e" }
+tempfile = "3"
+
+[target.'cfg(target_os = "macos")'.dependencies]
+tray-icon = "0.28"
+global-hotkey = "0.11"
+objc2 = "0.6"
+objc2-foundation = { version = "0.3", features = ["NSString", "NSNotification", "NSDistributedNotificationCenter", "NSOperation", "NSGeometry", "NSObject", "NSDate", "NSRunLoop"] }
+objc2-app-kit = { version = "0.3", features = ["NSApplication", "NSRunningApplication", "NSWorkspace", "NSResponder", "NSWindow", "NSView", "NSControl", "NSTextField", "NSButton", "NSColor", "NSFont", "NSGraphics", "NSParagraphStyle", "NSCell", "NSButtonCell", "NSTextFieldCell", "NSActionCell", "NSText", "NSEvent"] }
+block2 = "0.6"
+objc2-service-management = { version = "0.3", features = ["SMAppService"] }
+dispatch2 = "0.3"
