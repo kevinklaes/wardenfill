@@ -27,6 +27,10 @@ The system SHALL show the picker as a non-activating panel that lists the logins
 - **WHEN** the user deletes the search text
 - **THEN** the original list and preselection come back
 
+#### Scenario: PICK-013 Editing keys in the search box
+- **WHEN** the user presses ⌘A, ⌘C, ⌘X or ⌘V in the search box, with Caps Lock on or off
+- **THEN** the text is selected, copied, cut or pasted, and the list follows a cut, a paste or typing over the selection as with any other typing; with Shift, Option or Control as well, none of this happens
+
 #### Scenario: PICK-020 Copy username or password
 - **WHEN** the user presses ⌘1 or ⌘2
 - **THEN** the username or password is copied as concealed, the password is cleared after 15 seconds, and nothing is typed

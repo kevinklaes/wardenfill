@@ -66,6 +66,8 @@ the release.
   later version. The text is in `LICENSE`.
 - GitHub shows the state of a quick build for Linux and macOS, and the README has
   labels for version, build, stars and license.
+- ⌘A, ⌘C, ⌘X and ⌘V work in the picker's search box and in the fields of the
+  settings window. ⌘A and typing starts a new search.
 
 ## 0.1.0
 

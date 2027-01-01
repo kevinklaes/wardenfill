@@ -11,6 +11,7 @@ APP-040 Menu item needs the running app on a Mac; the same setup and state are c
 VAULT-046 The Touch ID dialog needs a Mac with Touch ID; checked by hand (docs/mac-testing.md, Touch ID unlock).
 PICK-050 The panel itself needs a Mac: scripts/e2e-mac.sh (panel, panel-escape) drives it with real key presses. Its behaviour is the model covered by PICK-001…041.
 APP-026 The settings window itself needs a Mac; checked by hand. Its checks are covered by APP-020…025.
+APP-027 The fields need a Mac with a desktop; checked by hand. The keys and the window's class have unit tests.
 APP-050 Needs a person to click a notification (docs/release.md).
 CARD-120 Submenu, panel, sleep hooks and the filling in a real browser need a Mac with a desktop, and there is no such runner yet (docs/mac-testing.md, Cards); not run yet. The rules behind them are covered by the other CARD tests in a simulated browser.
 SAVE-003 Menu item needs the running app on a Mac; not run yet (save-logins, task 5.1). `wardenfill save` starts the same run.

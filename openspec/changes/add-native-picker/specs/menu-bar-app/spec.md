@@ -30,3 +30,7 @@ The system SHALL let the user change, in a settings window, the fill hotkey, the
 #### Scenario: APP-026 Settings window on a Mac
 - **WHEN** the user opens Settings from the menu, makes a mistake, fixes it and saves
 - **THEN** the window lists the problem, then saves, closes, and the new values apply without restarting (except the client path)
+
+#### Scenario: APP-027 Editing keys in the settings window
+- **WHEN** the user presses ⌘A, ⌘C, ⌘X or ⌘V in a text field of the settings window
+- **THEN** the text in that field is selected, copied, cut or pasted, and nothing is stored before Save

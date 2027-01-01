@@ -16,10 +16,10 @@ use objc2::runtime::{AnyObject, ProtocolObject, Sel};
 use objc2::{define_class, msg_send, sel, DefinedClass, MainThreadMarker, MainThreadOnly};
 use objc2_app_kit::{
     NSAlert, NSAlertStyle, NSApplication, NSApplicationActivationPolicy, NSBackingStoreType,
-    NSButton, NSColor, NSControl, NSControlTextEditingDelegate, NSEventMask, NSEventModifierFlags,
-    NSFont, NSLineBreakMode, NSPanel, NSScreen, NSTextField, NSTextFieldDelegate, NSTextView,
-    NSView, NSWindowCollectionBehavior, NSWindowDelegate, NSWindowStyleMask,
-    NSWindowTitleVisibility,
+    NSButton, NSColor, NSControl, NSControlTextEditingDelegate, NSEvent, NSEventMask,
+    NSEventModifierFlags, NSFont, NSLineBreakMode, NSPanel, NSResponder, NSScreen, NSTextField,
+    NSTextFieldDelegate, NSTextView, NSView, NSWindow, NSWindowCollectionBehavior,
+    NSWindowDelegate, NSWindowStyleMask, NSWindowTitleVisibility,
 };
 use objc2_foundation::{
     NSDate, NSDefaultRunLoopMode, NSNotification, NSObject, NSObjectProtocol, NSPoint, NSRect,
@@ -27,6 +27,8 @@ use objc2_foundation::{
 };
 use wardenfill_core::picker_model::{Key, PickerModel, VISIBLE_ROWS};
 use wardenfill_core::platform::{CardPickerRequest, Picker, PickerChoice, PickerRequest};
+
+use crate::edit_keys;
 
 const WIDTH: f64 = 560.0;
 const PAD: f64 = 14.0;
@@ -142,7 +144,7 @@ define_class!(
     // A button that acts on the first click even when the panel isn't the
     // key window yet, so one click on a row fills it.
     // SAFETY: NSButton has no subclassing requirements; no Drop impl.
-    #[unsafe(super(NSButton, NSControl, NSView, objc2_app_kit::NSResponder, NSObject))]
+    #[unsafe(super(NSButton, NSControl, NSView, NSResponder, NSObject))]
     #[thread_kind = MainThreadOnly]
     #[name = "WardenfillFirstMouseButton"]
     pub(crate) struct FirstMouseButton;
@@ -170,6 +172,39 @@ impl FirstMouseButton {
             b.setAction(Some(action));
         }
         b
+    }
+}
+
+define_class!(
+    // The picker's window, in which ⌘A, ⌘C, ⌘X and ⌘V work.
+    // SAFETY: NSPanel can be subclassed, and the method overridden here has its
+    // signature. No Drop impl.
+    #[unsafe(super(NSPanel, NSWindow, NSResponder, NSObject))]
+    #[thread_kind = MainThreadOnly]
+    #[name = "WardenfillPickerPanel"]
+    struct PickerPanel;
+
+    impl PickerPanel {
+        #[unsafe(method(performKeyEquivalent:))]
+        fn perform_key_equivalent(&self, event: &NSEvent) -> bool {
+            // The search box never holds a password.
+            edit_keys::edit(self, event, false)
+                || unsafe { msg_send![super(self), performKeyEquivalent: event] }
+        }
+    }
+);
+
+impl PickerPanel {
+    fn new(mtm: MainThreadMarker, content: NSRect, style: NSWindowStyleMask) -> Retained<Self> {
+        unsafe {
+            msg_send![
+                Self::alloc(mtm),
+                initWithContentRect: content,
+                styleMask: style,
+                backing: NSBackingStoreType::Buffered,
+                defer: false,
+            ]
+        }
     }
 }
 
@@ -340,12 +375,10 @@ fn run_panel(mtm: MainThreadMarker, model: PickerModel) -> PickerChoice {
     let list_h = ROW_H * VISIBLE_ROWS as f64;
     let notes_h = if has_notes { LINE_H } else { 0.0 };
     let height = PAD + LINE_H + 4.0 + notes_h + 6.0 + SEARCH_H + 8.0 + list_h + 6.0 + 26.0 + PAD;
-    let panel = NSPanel::initWithContentRect_styleMask_backing_defer(
-        NSPanel::alloc(mtm),
+    let panel = PickerPanel::new(
+        mtm,
         NSRect::new(NSPoint::new(0.0, 0.0), NSSize::new(WIDTH, height)),
         panel_style(),
-        NSBackingStoreType::Buffered,
-        false,
     );
     set_up(&panel);
     panel.setDelegate(Some(ProtocolObject::from_ref(&*ctrl)));
@@ -539,5 +572,20 @@ impl Picker for PanelPicker {
     fn confirm(&self, message: &str) -> bool {
         let message = message.to_string();
         on_main(move |mtm| run_confirm(mtm, &message))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use objc2::ClassType;
+
+    use super::*;
+
+    /// A debug build compares the method with that of AppKit here.
+    #[test]
+    fn the_picker_class_fits_appkit() {
+        // Only the class's own methods: NSWindow has this one too.
+        let own = PickerPanel::class().instance_methods();
+        assert!(own.iter().any(|m| m.name() == sel!(performKeyEquivalent:)));
     }
 }

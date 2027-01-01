@@ -10,6 +10,7 @@
 //! - [`notice`]: notifications sent as the app itself.
 //! - [`panel`]: the picker panel that replaced it.
 //! - [`save_panel`]: the window for saving a login.
+//! - [`edit_keys`]: ⌘A, ⌘C, ⌘X and ⌘V in the text fields of the windows.
 //! - [`MacPlatform`]: all of the above as the engine's `Platform`.
 //!
 //! On other operating systems only the platform-independent helpers
@@ -17,6 +18,8 @@
 
 #[cfg(target_os = "macos")]
 pub mod ax;
+#[cfg(target_os = "macos")]
+pub mod edit_keys;
 #[cfg(target_os = "macos")]
 pub mod input_source;
 #[cfg(target_os = "macos")]

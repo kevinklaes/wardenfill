@@ -11,13 +11,15 @@ use objc2::rc::Retained;
 use objc2::runtime::{AnyObject, ProtocolObject};
 use objc2::{define_class, msg_send, sel, DefinedClass, MainThreadMarker, MainThreadOnly};
 use objc2_app_kit::{
-    NSApplication, NSBackingStoreType, NSButton, NSColor, NSControlStateValueOn, NSFont,
-    NSLineBreakMode, NSTextField, NSView, NSWindow, NSWindowDelegate, NSWindowStyleMask,
+    NSApplication, NSBackingStoreType, NSButton, NSColor, NSControlStateValueOn, NSEvent, NSFont,
+    NSLineBreakMode, NSResponder, NSTextField, NSView, NSWindow, NSWindowDelegate,
+    NSWindowStyleMask,
 };
 use objc2_foundation::{
     NSNotification, NSObject, NSObjectProtocol, NSPoint, NSRect, NSSize, NSString,
 };
 use wardenfill_core::settings_form::{Field, SettingsForm};
+use wardenfill_macos::edit_keys;
 
 use super::app::{switch_global_hotkey, Cmd};
 use crate::config;
@@ -32,7 +34,7 @@ const FIELDS: [Field; 6] = [
 ];
 
 struct Ivars {
-    window: RefCell<Option<Retained<NSWindow>>>,
+    window: RefCell<Option<Retained<SettingsWindow>>>,
     texts: RefCell<Vec<Retained<NSTextField>>>,
     checks: RefCell<Vec<Retained<NSButton>>>,
     problems: RefCell<Option<Retained<NSTextField>>>,
@@ -76,6 +78,39 @@ define_class!(
         }
     }
 );
+
+define_class!(
+    // The window itself, in which ⌘A, ⌘C, ⌘X and ⌘V work.
+    // SAFETY: NSWindow can be subclassed, and the method overridden here has its
+    // signature. No Drop impl.
+    #[unsafe(super(NSWindow, NSResponder, NSObject))]
+    #[thread_kind = MainThreadOnly]
+    #[name = "WardenfillSettingsWindow"]
+    struct SettingsWindow;
+
+    impl SettingsWindow {
+        #[unsafe(method(performKeyEquivalent:))]
+        fn perform_key_equivalent(&self, event: &NSEvent) -> bool {
+            // None of the fields holds a password.
+            edit_keys::edit(self, event, false)
+                || unsafe { msg_send![super(self), performKeyEquivalent: event] }
+        }
+    }
+);
+
+impl SettingsWindow {
+    fn new(mtm: MainThreadMarker, content: NSRect, style: NSWindowStyleMask) -> Retained<Self> {
+        unsafe {
+            msg_send![
+                Self::alloc(mtm),
+                initWithContentRect: content,
+                styleMask: style,
+                backing: NSBackingStoreType::Buffered,
+                defer: false,
+            ]
+        }
+    }
+}
 
 thread_local! {
     static OPEN: RefCell<Option<Retained<Controller>>> = const { RefCell::new(None) };
@@ -183,15 +218,11 @@ pub fn open(mtm: MainThreadMarker, tx: Sender<Cmd>) {
     };
 
     let (w, h) = (620.0, 520.0);
-    let window = unsafe {
-        NSWindow::initWithContentRect_styleMask_backing_defer(
-            NSWindow::alloc(mtm),
-            NSRect::new(NSPoint::new(0.0, 0.0), NSSize::new(w, h)),
-            NSWindowStyleMask::Titled | NSWindowStyleMask::Closable,
-            NSBackingStoreType::Buffered,
-            false,
-        )
-    };
+    let window = SettingsWindow::new(
+        mtm,
+        NSRect::new(NSPoint::new(0.0, 0.0), NSSize::new(w, h)),
+        NSWindowStyleMask::Titled | NSWindowStyleMask::Closable,
+    );
     unsafe { window.setReleasedWhenClosed(false) };
     window.setTitle(&NSString::from_str("wardenfill settings"));
     window.setDelegate(Some(ProtocolObject::from_ref(&*ctrl)));
@@ -311,4 +342,19 @@ pub fn open(mtm: MainThreadMarker, tx: Sender<Cmd>) {
     window.center();
     window.makeKeyAndOrderFront(None);
     OPEN.with(|o| *o.borrow_mut() = Some(ctrl));
+}
+
+#[cfg(test)]
+mod tests {
+    use objc2::ClassType;
+
+    use super::*;
+
+    /// A debug build compares the method with that of AppKit here.
+    #[test]
+    fn the_window_class_fits_appkit() {
+        // Only the class's own methods: NSWindow has this one too.
+        let own = SettingsWindow::class().instance_methods();
+        assert!(own.iter().any(|m| m.name() == sel!(performKeyEquivalent:)));
+    }
 }

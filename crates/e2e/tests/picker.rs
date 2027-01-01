@@ -133,6 +133,24 @@ fn pick_012_clearing_the_search_restores_the_list() {
     assert_eq!(m.query(), "");
 }
 
+/// What the panel does after a paste, a cut or typing over a selection: the
+/// model gets the whole new text at once.
+#[test]
+fn pick_013_replacing_the_whole_search() {
+    let r = request_for("https://shop.example.net/login");
+    let mut m = PickerModel::new(r.clone());
+    m.set_query("google");
+    assert!(m.rows().iter().any(|i| i.id == "google"));
+    m.set_query("router");
+    assert!(!m.rows().is_empty());
+    assert!(m.rows().iter().all(|i| i.id == "router"), "{:?}", m.rows());
+    assert_eq!(m.selected(), Some(0));
+    m.set_query("");
+    assert_eq!(m.rows(), r.items.as_slice());
+    assert_eq!(m.selected(), r.preselect);
+    assert_eq!(m.query(), "");
+}
+
 #[test]
 fn pick_020_copy_username_and_password() {
     let sim = SimBrowser::new(SimPage::login("https://accounts.google.com/signin", 0));

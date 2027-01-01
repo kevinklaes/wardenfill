@@ -98,7 +98,8 @@ The picker opens near the top of the screen without taking focus from the
 browser. Type to search every login, ↑/↓ to choose, Return to fill, or click
 a row. ⌘1 copies the username, ⌘2 copies the password (both cleared from the
 clipboard after 15 seconds), ⌘3 fills the one-time code. Escape, or a click
-anywhere else, closes it.
+anywhere else, closes it. ⌘A, ⌘C, ⌘X and ⌘V work in the search box and in the
+fields of the settings window.
 
 ## 3. The menu bar app
 

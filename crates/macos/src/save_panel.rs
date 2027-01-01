@@ -39,6 +39,7 @@ use wardenfill_core::save::{
 use wardenfill_core::save_model::{Key, QuestionModel, SaveModel};
 use zeroize::Zeroizing;
 
+use crate::edit_keys;
 use crate::panel::{ensure_app, label, panel_style, set_up, show, FirstMouseButton};
 
 const WIDTH: f64 = 480.0;
@@ -143,23 +144,6 @@ fn form_key(command: Sel, list_open: bool) -> Option<Key> {
         Some(Key::Escape)
     } else {
         None
-    }
-}
-
-/// What ⌘V, ⌘X, ⌘C and ⌘A do in the field in focus. Usually the main menu does
-/// this, but wardenfill has none. Nothing is copied out of the password field.
-fn edit_action(characters: &str, flags: NSEventModifierFlags, in_password: bool) -> Option<Sel> {
-    use NSEventModifierFlags as F;
-    if flags.intersection(F::Command | F::Option | F::Control | F::Shift) != F::Command {
-        return None;
-    }
-    // Upper case with Caps Lock.
-    match characters.to_lowercase().as_str() {
-        "v" => Some(sel!(paste:)),
-        "a" => Some(sel!(selectAll:)),
-        "x" if !in_password => Some(sel!(cut:)),
-        "c" if !in_password => Some(sel!(copy:)),
-        _ => None,
     }
 }
 
@@ -412,18 +396,7 @@ impl SavePanel {
         let Some(Views::Form(v)) = self.ivars().views.get() else {
             return false;
         };
-        let characters = event.characters().map(|c| c.to_string());
-        let in_password = v.password.currentEditor().is_some();
-        let action = edit_action(
-            &characters.unwrap_or_default(),
-            event.modifierFlags(),
-            in_password,
-        );
-        match (action, self.firstResponder()) {
-            // SAFETY: the actions are standard ones that take a sender.
-            (Some(action), Some(field)) => unsafe { field.tryToPerform_with(action, None) },
-            _ => false,
-        }
+        edit_keys::edit(self, event, v.password.currentEditor().is_some())
     }
 
     fn feed(&self, key: Key) {
@@ -1040,40 +1013,6 @@ mod tests {
         // In the open list, Return takes a username and Escape closes the list.
         assert_eq!(form_key(sel!(insertNewline:), true), None);
         assert_eq!(form_key(sel!(cancelOperation:), true), None);
-    }
-
-    #[test]
-    fn edit_shortcuts_reach_the_field() {
-        for (key, action) in [
-            ("v", sel!(paste:)),
-            ("x", sel!(cut:)),
-            ("c", sel!(copy:)),
-            ("a", sel!(selectAll:)),
-        ] {
-            assert_eq!(edit_action(key, F::Command, false), Some(action));
-            let caps = edit_action(&key.to_uppercase(), F::Command | F::CapsLock, false);
-            assert_eq!(caps, Some(action));
-            for flags in [
-                F::empty(),
-                F::Shift,
-                F::Command | F::Shift,
-                F::Command | F::Option,
-                F::Command | F::Control,
-            ] {
-                assert_eq!(edit_action(key, flags, false), None, "{key}");
-            }
-        }
-        for key in ["", "1", "2", "q", "w", "\r"] {
-            assert_eq!(edit_action(key, F::Command, false), None, "{key:?}");
-        }
-    }
-
-    #[test]
-    fn nothing_is_copied_out_of_the_password_field() {
-        assert_eq!(edit_action("v", F::Command, true), Some(sel!(paste:)));
-        assert_eq!(edit_action("a", F::Command, true), Some(sel!(selectAll:)));
-        assert_eq!(edit_action("c", F::Command, true), None);
-        assert_eq!(edit_action("x", F::Command, true), None);
     }
 
     /// How each of the three windows closes. None of them can open here.
