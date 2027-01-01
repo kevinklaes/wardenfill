@@ -73,13 +73,16 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      - name: Rust version
+        id: rust
+        run: scripts/rust-version.sh >>"$GITHUB_OUTPUT"
       - uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # v1
         with:
-          toolchain: stable
+          toolchain: ${{ steps.rust.outputs.version }}
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
       - name: Cache bwx
         id: bwx-cache
-        uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: |
             ~/.cargo/bin/bwx
@@ -90,7 +93,7 @@ jobs:
         run: cargo install --locked bwx-cli --version "$BWX_VERSION"
       - name: Save bwx
         if: steps.bwx-cache.outputs.cache-hit != 'true'
-        uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: |
             ~/.cargo/bin/bwx
@@ -100,7 +103,7 @@ jobs:
         run: codesign --force -s - ~/.cargo/bin/bwx ~/.cargo/bin/bwx-agent
       - name: Cache Vaultwarden
         id: vw-cache
-        uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/.cargo/bin/vaultwarden
           key: vaultwarden-${{ env.VW_VERSION }}-${{ runner.os }}-${{ runner.arch }}
@@ -109,7 +112,7 @@ jobs:
         run: cargo install --locked --git https://github.com/dani-garcia/vaultwarden --tag "$VW_VERSION" --features sqlite vaultwarden
       - name: Save Vaultwarden
         if: steps.vw-cache.outputs.cache-hit != 'true'
-        uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/.cargo/bin/vaultwarden
           key: vaultwarden-${{ env.VW_VERSION }}-${{ runner.os }}-${{ runner.arch }}
@@ -237,9 +240,12 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      - name: Rust version
+        id: rust
+        run: scripts/rust-version.sh >>"$GITHUB_OUTPUT"
       - uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # v1
         with:
-          toolchain: stable
+          toolchain: ${{ steps.rust.outputs.version }}
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
       - name: Build wardenfill.app (ad hoc signature)
         run: scripts/bundle-app.sh

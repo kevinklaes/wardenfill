@@ -2,7 +2,7 @@
 
 # The same version as openspec-version in .github/workflows/checks.yml.
 # renovate: datasource=npm depName=@fission-ai/openspec
-OPENSPEC_VERSION := 2.4.1
+OPENSPEC_VERSION := 2.4.2
 OPENSPEC := OPENSPEC_TELEMETRY=0 DO_NOT_TRACK=1 npx --yes @fission-ai/openspec@$(OPENSPEC_VERSION)
 
 # Unit and engine acceptance tests (no server needed; Tier A tests skip).

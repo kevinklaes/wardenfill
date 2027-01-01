@@ -1,7 +1,7 @@
 //! Reference TOTP (RFC 6238, SHA-1, 6 digits, 30 s) to check codes the
 //! vault client produces.
 
-use hmac::{Hmac, Mac};
+use hmac::{Hmac, KeyInit, Mac};
 
 fn base32_decode(s: &str) -> Vec<u8> {
     let alphabet = b"ABCDEFGHIJKLMNOPQRSTUVWXYZ234567";
@@ -27,7 +27,7 @@ fn base32_decode(s: &str) -> Vec<u8> {
 pub fn code(secret_b32: &str, unix_time: u64) -> String {
     let key = base32_decode(secret_b32);
     let counter = (unix_time / 30).to_be_bytes();
-    let mut m = <Hmac<sha1::Sha1> as Mac>::new_from_slice(&key).expect("key");
+    let mut m = <Hmac<sha1::Sha1> as KeyInit>::new_from_slice(&key).expect("key");
     m.update(&counter);
     let h = m.finalize().into_bytes();
     let off = (h[19] & 0xf) as usize;

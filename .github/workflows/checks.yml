@@ -21,34 +21,34 @@ concurrency:
 
 jobs:
   zizmor:
-    uses: kevinklaes/shared-actions/.github/workflows/action-security-check.yml@c6f1331d5563741bd6d2128c662cb75602d88252 # v1.12.1
+    uses: kevinklaes/shared-actions/.github/workflows/action-security-check.yml@7c76743bdc11cd33222aecb8a9652fdffc1c5c4b # v1.12.2
     permissions:
       contents: read
     with:
       runs-on: ${{ vars.CI_RUNS_ON_MICRO || vars.CI_RUNS_ON || '["small"]' }}
 
   actions-lock:
-    uses: kevinklaes/shared-actions/.github/workflows/actions-lock-check.yml@c6f1331d5563741bd6d2128c662cb75602d88252 # v1.12.1
+    uses: kevinklaes/shared-actions/.github/workflows/actions-lock-check.yml@7c76743bdc11cd33222aecb8a9652fdffc1c5c4b # v1.12.2
     permissions:
       contents: read
     with:
       runs-on: ${{ vars.CI_RUNS_ON_MICRO || vars.CI_RUNS_ON || '["small"]' }}
 
   version-check:
-    uses: kevinklaes/shared-actions/.github/workflows/version-check.yml@c6f1331d5563741bd6d2128c662cb75602d88252 # v1.12.1
+    uses: kevinklaes/shared-actions/.github/workflows/version-check.yml@7c76743bdc11cd33222aecb8a9652fdffc1c5c4b # v1.12.2
     permissions:
       contents: read
     with:
       runs-on: ${{ vars.CI_RUNS_ON_MICRO || vars.CI_RUNS_ON || '["small"]' }}
 
   openspec:
-    uses: kevinklaes/shared-actions/.github/workflows/openspec-check.yml@c6f1331d5563741bd6d2128c662cb75602d88252 # v1.12.1
+    uses: kevinklaes/shared-actions/.github/workflows/openspec-check.yml@7c76743bdc11cd33222aecb8a9652fdffc1c5c4b # v1.12.2
     permissions:
       contents: read
     with:
       runs-on: ${{ vars.CI_RUNS_ON_MICRO || vars.CI_RUNS_ON || '["small"]' }}
       # The same version as OPENSPEC_VERSION in the Makefile (`make spec`).
       # renovate: datasource=npm depName=@fission-ai/openspec
-      openspec-version: "2.4.1"
+      openspec-version: "2.4.2"
       # The open changes have tasks that need a Mac or a person.
       fail-on-unarchived-changes: false

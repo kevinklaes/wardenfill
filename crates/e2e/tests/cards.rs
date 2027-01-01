@@ -1864,6 +1864,9 @@ impl log::Log for Capture {
         true
     }
     fn log(&self, r: &log::Record) {
+        if wardenfill_e2e::seed::is_harness_http(r) {
+            return;
+        }
         let line = format!("{} {} {}", r.level(), r.target(), r.args());
         LINES.lock().unwrap().push(line);
     }

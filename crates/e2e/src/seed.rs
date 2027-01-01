@@ -2,11 +2,11 @@
 //! client-side encryption a Bitwarden client would do. Reads items back from
 //! the server as it has them, without a vault client in between.
 
-use aes::cipher::{block_padding::Pkcs7, BlockDecryptMut, BlockEncryptMut, KeyIvInit};
+use aes::cipher::{block_padding::Pkcs7, BlockModeDecrypt, BlockModeEncrypt, KeyIvInit};
 use base64::engine::general_purpose::STANDARD as B64;
 use base64::Engine as _;
-use hmac::{Hmac, Mac};
-use rand::RngCore;
+use hmac::{Hmac, KeyInit, Mac};
+use rand::Rng;
 use rsa::pkcs8::{EncodePrivateKey, EncodePublicKey};
 use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
@@ -26,7 +26,7 @@ pub struct SymKey {
 impl SymKey {
     pub fn random() -> Self {
         let mut k = [0u8; 64];
-        rand::thread_rng().fill_bytes(&mut k);
+        rand::rng().fill_bytes(&mut k);
         Self::from_bytes(&k)
     }
 
@@ -45,10 +45,9 @@ impl SymKey {
     /// Encrypts to a type-2 EncString (AES-256-CBC + HMAC-SHA256).
     pub fn encrypt(&self, plain: &[u8]) -> String {
         let mut iv = [0u8; 16];
-        rand::thread_rng().fill_bytes(&mut iv);
-        let ct =
-            Aes256CbcEnc::new(&self.enc.into(), &iv.into()).encrypt_padded_vec_mut::<Pkcs7>(plain);
-        let mut m = <Hmac<Sha256> as Mac>::new_from_slice(&self.mac).expect("hmac key");
+        rand::rng().fill_bytes(&mut iv);
+        let ct = Aes256CbcEnc::new(&self.enc.into(), &iv.into()).encrypt_padded_vec::<Pkcs7>(plain);
+        let mut m = <Hmac<Sha256> as KeyInit>::new_from_slice(&self.mac).expect("hmac key");
         m.update(&iv);
         m.update(&ct);
         let mac = m.finalize().into_bytes();
@@ -75,13 +74,13 @@ impl SymKey {
         let [iv, ct, mac] = parts.as_slice() else {
             return Err("an EncString has three parts".into());
         };
-        let mut m = <Hmac<Sha256> as Mac>::new_from_slice(&self.mac).expect("hmac key");
+        let mut m = <Hmac<Sha256> as KeyInit>::new_from_slice(&self.mac).expect("hmac key");
         m.update(iv);
         m.update(ct);
         m.verify_slice(mac).map_err(|_| "made with another key")?;
         Aes256CbcDec::new_from_slices(&self.enc, iv)
             .map_err(|e| e.to_string())?
-            .decrypt_padded_vec_mut::<Pkcs7>(ct)
+            .decrypt_padded_vec::<Pkcs7>(ct)
             .map_err(|e| e.to_string())
     }
 
@@ -338,26 +337,47 @@ pub struct NewCard<'a> {
     pub fields: &'a [(&'a str, &'a str, u8)],
 }
 
-fn agent() -> ureq::Agent {
-    ureq::AgentBuilder::new()
-        .timeout(std::time::Duration::from_secs(30))
-        .build()
+/// Whether a log record is from the HTTP client of this harness, which logs the
+/// raw bytes of every request and answer. wardenfill has no HTTP client, so a
+/// test that searches wardenfill's log leaves these records out.
+pub fn is_harness_http(r: &log::Record) -> bool {
+    let from = r.target().split("::").next();
+    matches!(from, Some("ureq" | "ureq_proto"))
 }
 
-fn err(e: ureq::Error) -> String {
-    match e {
-        ureq::Error::Status(code, r) => {
-            format!("HTTP {code}: {}", r.into_string().unwrap_or_default())
-        }
-        e => e.to_string(),
+fn agent() -> ureq::Agent {
+    ureq::Agent::config_builder()
+        .timeout_global(Some(std::time::Duration::from_secs(30)))
+        .http_status_as_error(false)
+        .proxy(None)
+        .build()
+        .into()
+}
+
+/// The server's answer as text. An HTTP error keeps the status and the answer.
+fn text(result: Result<ureq::http::Response<ureq::Body>, ureq::Error>) -> Result<String, String> {
+    let mut response = result.map_err(|e| e.to_string())?;
+    let status = response.status();
+    let body = response.body_mut().read_to_string();
+    if status.is_client_error() || status.is_server_error() {
+        return Err(format!(
+            "HTTP {}: {}",
+            status.as_u16(),
+            body.unwrap_or_default()
+        ));
     }
+    body.map_err(|e| e.to_string())
+}
+
+fn answer(result: Result<ureq::http::Response<ureq::Body>, ureq::Error>) -> Result<Value, String> {
+    serde_json::from_str(&text(result)?).map_err(|e| e.to_string())
 }
 
 /// Waits until the server answers `/alive`.
 pub fn wait_alive(server: &str, timeout: std::time::Duration) -> Result<(), String> {
     let start = std::time::Instant::now();
     loop {
-        if agent().get(&format!("{server}/alive")).call().is_ok() {
+        if text(agent().get(&format!("{server}/alive")).call()).is_ok() {
             return Ok(());
         }
         if start.elapsed() > timeout {
@@ -376,8 +396,7 @@ impl Account {
         let user_key = SymKey::random();
         let protected_key = stretch(&mk).encrypt(&user_key.bytes());
 
-        let priv_key =
-            rsa::RsaPrivateKey::new(&mut rand::thread_rng(), 2048).map_err(|e| e.to_string())?;
+        let priv_key = rsa::PrivateKey::new(&mut rand::rng(), 2048).map_err(|e| e.to_string())?;
         let pub_der = priv_key
             .to_public_key()
             .to_public_key_der()
@@ -386,16 +405,15 @@ impl Account {
 
         // Current servers: get a verification token (returned directly when the
         // server has no mail configured), then finish the registration.
-        let token: String = agent()
-            .post(&format!(
-                "{server}/identity/accounts/register/send-verification-email"
-            ))
-            .send_json(
-                json!({ "email": email, "name": "Test User", "receiveMarketingEmails": false }),
-            )
-            .map_err(err)?
-            .into_string()
-            .map_err(|e| e.to_string())?;
+        let token: String = text(
+            agent()
+                .post(&format!(
+                    "{server}/identity/accounts/register/send-verification-email"
+                ))
+                .send_json(
+                    json!({ "email": email, "name": "Test User", "receiveMarketingEmails": false }),
+                ),
+        )?;
         let token = token.trim().trim_matches('"').to_string();
 
         let body = json!({
@@ -411,10 +429,11 @@ impl Account {
             "kdf": 0,
             "kdfIterations": KDF_ITERATIONS,
         });
-        agent()
-            .post(&format!("{server}/identity/accounts/register/finish"))
-            .send_json(body)
-            .map_err(err)?;
+        text(
+            agent()
+                .post(&format!("{server}/identity/accounts/register/finish"))
+                .send_json(body),
+        )?;
 
         let token = login_token(&server, email, &hash)?;
         Ok(Self {
@@ -446,13 +465,12 @@ impl Account {
     }
 
     fn create(&self, what: &str, body: Value) -> Result<String, String> {
-        let v: Value = agent()
-            .post(&format!("{}/api/{what}", self.server))
-            .set("Authorization", &format!("Bearer {}", self.token))
-            .send_json(body)
-            .map_err(err)?
-            .into_json()
-            .map_err(|e| e.to_string())?;
+        let v: Value = answer(
+            agent()
+                .post(&format!("{}/api/{what}", self.server))
+                .header("Authorization", &format!("Bearer {}", self.token))
+                .send_json(body),
+        )?;
         v.get("id")
             .or_else(|| v.get("Id"))
             .and_then(Value::as_str)
@@ -467,22 +485,22 @@ impl Account {
         l: &NewLogin<'_>,
         extras: &LoginExtras<'_>,
     ) -> Result<(), String> {
-        agent()
-            .put(&format!("{}/api/ciphers/{id}", self.server))
-            .set("Authorization", &format!("Bearer {}", self.token))
-            .send_json(login_body(&self.user_key, l, extras))
-            .map_err(err)?;
+        text(
+            agent()
+                .put(&format!("{}/api/ciphers/{id}", self.server))
+                .header("Authorization", &format!("Bearer {}", self.token))
+                .send_json(login_body(&self.user_key, l, extras)),
+        )?;
         Ok(())
     }
 
     fn get_text(&self, path: &str) -> Result<String, String> {
-        agent()
-            .get(&format!("{}/api/{path}", self.server))
-            .set("Authorization", &format!("Bearer {}", self.token))
-            .call()
-            .map_err(err)?
-            .into_string()
-            .map_err(|e| e.to_string())
+        text(
+            agent()
+                .get(&format!("{}/api/{path}", self.server))
+                .header("Authorization", &format!("Bearer {}", self.token))
+                .call(),
+        )
     }
 
     fn get(&self, path: &str) -> Result<Value, String> {
@@ -554,13 +572,12 @@ impl Account {
                 "code": enc(c.code),
             },
         });
-        let v: Value = agent()
-            .post(&format!("{}/api/ciphers", self.server))
-            .set("Authorization", &format!("Bearer {}", self.token))
-            .send_json(body)
-            .map_err(err)?
-            .into_json()
-            .map_err(|e| e.to_string())?;
+        let v: Value = answer(
+            agent()
+                .post(&format!("{}/api/ciphers", self.server))
+                .header("Authorization", &format!("Bearer {}", self.token))
+                .send_json(body),
+        )?;
         v.get("id")
             .and_then(Value::as_str)
             .map(str::to_string)
@@ -577,13 +594,12 @@ impl Account {
             "favorite": false,
             "secureNote": { "type": 0 },
         });
-        let v: Value = agent()
-            .post(&format!("{}/api/ciphers", self.server))
-            .set("Authorization", &format!("Bearer {}", self.token))
-            .send_json(body)
-            .map_err(err)?
-            .into_json()
-            .map_err(|e| e.to_string())?;
+        let v: Value = answer(
+            agent()
+                .post(&format!("{}/api/ciphers", self.server))
+                .header("Authorization", &format!("Bearer {}", self.token))
+                .send_json(body),
+        )?;
         v.get("id")
             .and_then(Value::as_str)
             .map(str::to_string)
@@ -601,24 +617,23 @@ fn login_token(server: &str, email: &str, hash: &str) -> Result<String, String> 
         &device[16..20],
         &device[20..32]
     );
-    let v: Value = agent()
-        .post(&format!("{server}/identity/connect/token"))
-        .set("Auth-Email", &B64.encode(email))
-        .set("Bitwarden-Client-Version", "2026.11.0")
-        .set("Device-Type", "10")
-        .send_form(&[
-            ("grant_type", "password"),
-            ("username", email),
-            ("password", hash),
-            ("scope", "api offline_access"),
-            ("client_id", "web"),
-            ("deviceType", "10"),
-            ("deviceIdentifier", &device),
-            ("deviceName", "wardenfill-seed"),
-        ])
-        .map_err(err)?
-        .into_json()
-        .map_err(|e| e.to_string())?;
+    let v: Value = answer(
+        agent()
+            .post(&format!("{server}/identity/connect/token"))
+            .header("Auth-Email", B64.encode(email))
+            .header("Bitwarden-Client-Version", "2026.11.0")
+            .header("Device-Type", "10")
+            .send_form([
+                ("grant_type", "password"),
+                ("username", email),
+                ("password", hash),
+                ("scope", "api offline_access"),
+                ("client_id", "web"),
+                ("deviceType", "10"),
+                ("deviceIdentifier", device.as_str()),
+                ("deviceName", "wardenfill-seed"),
+            ]),
+    )?;
     v.get("access_token")
         .and_then(Value::as_str)
         .map(str::to_string)
@@ -629,6 +644,42 @@ fn login_token(server: &str, email: &str, hash: &str) -> Result<String, String> 
 mod tests {
     use super::*;
     use crate::fixtures::{FULL_FIELDS, FULL_HISTORY, FULL_LOGIN};
+    use std::io::{Read, Write};
+
+    /// What `text` makes of one answer from a server on this machine.
+    fn answered_with(status: &str, body: &str) -> Result<String, String> {
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let url = format!("http://{}", listener.local_addr().unwrap());
+        let reply = format!(
+            "HTTP/1.1 {status}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+            body.len()
+        );
+        let server = std::thread::spawn(move || {
+            let (mut stream, _) = listener.accept().unwrap();
+            let mut request = Vec::new();
+            let mut part = [0; 1024];
+            while !request.ends_with(b"\r\n\r\n") {
+                let n = stream.read(&mut part).unwrap();
+                assert!(n > 0, "the request ended early");
+                request.extend_from_slice(&part[..n]);
+            }
+            stream.write_all(reply.as_bytes()).unwrap();
+        });
+        let got = text(agent().get(&url).call());
+        server.join().unwrap();
+        got
+    }
+
+    #[test]
+    fn an_http_error_keeps_the_status_and_the_answer() {
+        assert_eq!(answered_with("200 OK", "fine"), Ok("fine".into()));
+        for (status, error) in [
+            ("400 Bad Request", "HTTP 400: no such account"),
+            ("502 Bad Gateway", "HTTP 502: no such account"),
+        ] {
+            assert_eq!(answered_with(status, "no such account"), Err(error.into()));
+        }
+    }
 
     #[test]
     fn only_the_right_key_decrypts() {

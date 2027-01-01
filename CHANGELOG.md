@@ -68,6 +68,9 @@ the release.
   labels for version, build, stars and license.
 - ⌘A, ⌘C, ⌘X and ⌘V work in the picker's search box and in the fields of the
   settings window. ⌘A and typing starts a new search.
+- The tests use newer cryptography and HTTP libraries, which closes a security
+  alert about `rsa`. The app itself is unchanged. Running the tests needs Rust
+  1.89 or later, and CI uses one fixed Rust version.
 
 ## 0.1.0
 

@@ -76,6 +76,6 @@ jobs:
     needs: approved
     permissions:
       contents: write
-    uses: kevinklaes/shared-actions/.github/workflows/release-tag.yml@c6f1331d5563741bd6d2128c662cb75602d88252 # v1.12.1
+    uses: kevinklaes/shared-actions/.github/workflows/release-tag.yml@7c76743bdc11cd33222aecb8a9652fdffc1c5c4b # v1.12.2
     with:
       runs-on: ${{ vars.CI_RUNS_ON_MICRO || vars.CI_RUNS_ON || '["small"]' }}

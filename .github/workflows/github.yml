@@ -45,9 +45,12 @@ jobs:
       - run: python3 scripts/check-version.py
       - run: python3 scripts/check-scenarios.py
       - run: python3 -m unittest discover -s scripts/tests
+      - name: Rust version
+        id: rust
+        run: scripts/rust-version.sh >>"$GITHUB_OUTPUT"
       - uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # v1
         with:
-          toolchain: stable
+          toolchain: ${{ steps.rust.outputs.version }}
           components: rustfmt, clippy
       - run: cargo fmt --all -- --check
       - run: cargo clippy --workspace --all-targets --locked -- -D warnings
@@ -64,9 +67,12 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      - name: Rust version
+        id: rust
+        run: scripts/rust-version.sh >>"$GITHUB_OUTPUT"
       - uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # v1
         with:
-          toolchain: stable
+          toolchain: ${{ steps.rust.outputs.version }}
           components: clippy
       - run: cargo clippy --workspace --all-targets --locked -- -D warnings
       - run: cargo test --workspace --locked
