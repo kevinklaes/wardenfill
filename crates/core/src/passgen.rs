@@ -30,7 +30,7 @@ pub enum PassgenError {
 /// lower-case letter, upper-case letter, digit and, with `symbols`, symbol.
 pub fn generate(length: usize, symbols: bool) -> Result<Zeroizing<String>, PassgenError> {
     generate_from(length, symbols, |bytes| {
-        getrandom::getrandom(bytes).map_err(|_| PassgenError::NoRandomness)
+        getrandom::fill(bytes).map_err(|_| PassgenError::NoRandomness)
     })
 }
 
@@ -167,5 +167,43 @@ mod tests {
             });
             assert_eq!(failed.err(), Some(PassgenError::NoRandomness));
         }
+    }
+
+    #[test]
+    fn a_source_that_fails_halfway_gives_no_password() {
+        // The bytes before the error would be enough for a password.
+        let mut calls = 0;
+        let failed = generate_from(8, true, |bytes| {
+            calls += 1;
+            bytes[..32].copy_from_slice(&[0, 26, 52, 62].repeat(8));
+            Err(PassgenError::NoRandomness)
+        });
+        assert_eq!(failed.err(), Some(PassgenError::NoRandomness));
+        assert_eq!(calls, 1, "it was asked again after an error");
+    }
+
+    #[test]
+    fn a_source_that_fails_later_gives_no_part_of_a_password() {
+        let mut calls = 0;
+        let failed = generate_from(8, true, |bytes| {
+            calls += 1;
+            bytes.fill(255);
+            bytes[..4].copy_from_slice(&[0, 26, 52, 62]);
+            if calls == 1 {
+                Ok(())
+            } else {
+                Err(PassgenError::NoRandomness)
+            }
+        });
+        assert_eq!(failed.err(), Some(PassgenError::NoRandomness));
+        assert_eq!(calls, 2);
+    }
+
+    #[test]
+    fn the_message_says_that_no_password_was_made() {
+        assert_eq!(
+            PassgenError::NoRandomness.to_string(),
+            "The system gave no random numbers, so no password was made."
+        );
     }
 }

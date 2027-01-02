@@ -71,6 +71,11 @@ the release.
 - The tests use newer cryptography and HTTP libraries, which closes a security
   alert about `rsa`. The app itself is unchanged. Running the tests needs Rust
   1.89 or later, and CI uses one fixed Rust version.
+- wardenfill uses newer versions of the libraries that supply random numbers,
+  hash hosts in the log and draw the menu bar item, and a newer list of shared
+  domains. There is nothing new to see: passwords are made the same way, and a
+  few small hosting domains are sorted differently. Building it, tests included,
+  now needs Rust 1.92 or later.
 
 ## 0.1.0
 

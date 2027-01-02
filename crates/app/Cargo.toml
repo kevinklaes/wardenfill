@@ -20,7 +20,7 @@ wardenfill-e2e = { path = "../e2e" }
 tempfile = "3"
 
 [target.'cfg(target_os = "macos")'.dependencies]
-tray-icon = "0.28"
+tray-icon = "0.29"
 global-hotkey = "0.11"
 objc2 = "0.6"
 objc2-foundation = { version = "0.3", features = ["NSString", "NSNotification", "NSDistributedNotificationCenter", "NSOperation", "NSGeometry", "NSObject", "NSDate", "NSRunLoop"] }
